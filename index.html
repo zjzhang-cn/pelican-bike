@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f3d8b3" />
+  <meta name="description" content="一只戴着头盔的鹈鹕，骑着复古自行车穿过海边午后的 three.js 互动小景。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='38' fill='none' stroke='%232f7d75' stroke-width='8'/%3E%3Ccircle cx='50' cy='50' r='7' fill='%23e4634d'/%3E%3Cpath d='M50 14v72M14 50h72M25 25l50 50M75 25L25 75' stroke='%232f7d75' stroke-width='3' opacity='.55'/%3E%3C/svg%3E" />
+  <title>鹈鹕的午后骑行 · Pelican Ride</title>
+  <style>
+    :root {
+      --ink: #173d36;
+      --ink-soft: rgba(23, 61, 54, 0.62);
+      --cream: #fff5e4;
+      --cream-soft: rgba(255, 247, 231, 0.64);
+      --coral: #df624c;
+      --line: rgba(23, 61, 54, 0.18);
+      --shadow: 0 22px 60px rgba(83, 60, 34, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 42% 42% at 80% 47%, rgba(255, 233, 184, 0.8) 0%, rgba(255, 222, 161, 0.24) 42%, rgba(255, 222, 161, 0) 72%),
+        linear-gradient(180deg, #93c8dd 0%, #c7dfe4 37%, #f4d9b3 63%, #ecc392 78%, #d9ad7f 100%);
+      color: var(--ink);
+      font-family: "Avenir Next", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 62%, rgba(255, 243, 214, 0.15), transparent 62%),
+        linear-gradient(90deg, rgba(255, 236, 205, 0.14), transparent 22%, transparent 78%, rgba(255, 236, 205, 0.12));
+      z-index: 1;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      outline: none;
+      z-index: 0;
+      touch-action: none;
+    }
+
+    .grain {
+      position: fixed;
+      inset: -50%;
+      width: 200%;
+      height: 200%;
+      z-index: 4;
+      pointer-events: none;
+      opacity: 0.18;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E");
+      mix-blend-mode: soft-light;
+      animation: grainShift 9s steps(6) infinite;
+    }
+    @keyframes grainShift {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-2%, 1.5%); }
+      40% { transform: translate(1.5%, -2%); }
+      60% { transform: translate(-1%, -1%); }
+      80% { transform: translate(2%, 1%); }
+    }
+
+    /* ---------- editorial overlay ---------- */
+
+    .masthead {
+      position: fixed;
+      top: clamp(24px, 4.4vh, 54px);
+      left: clamp(22px, 4.4vw, 72px);
+      z-index: 5;
+      pointer-events: none;
+      max-width: min(380px, 38vw);
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 1.1s ease 0.15s, transform 1.1s cubic-bezier(.22, .8, .28, 1) 0.15s;
+    }
+    body.ready .masthead { opacity: 1; transform: translateY(0); }
+
+    .kicker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.26em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+    }
+    .kicker::before {
+      content: "";
+      width: 28px;
+      height: 1px;
+      background: currentColor;
+      opacity: 0.7;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: "Arial Rounded MT Bold", "Avenir Next", "PingFang SC", sans-serif;
+      font-size: clamp(42px, 5.2vw, 76px);
+      font-weight: 700;
+      line-height: 0.98;
+      letter-spacing: -0.045em;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+    h1 .en {
+      display: block;
+      margin-top: 12px;
+      font-family: "Avenir Next Condensed", "Avenir Next", sans-serif;
+      font-size: clamp(12px, 1vw, 15px);
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      line-height: 1.35;
+      color: var(--ink-soft);
+      text-transform: uppercase;
+    }
+
+    .lede {
+      display: flex;
+      gap: 15px;
+      align-items: flex-start;
+      margin-top: clamp(20px, 3.3vh, 36px);
+      color: var(--ink-soft);
+    }
+    .lede .rule {
+      flex: 0 0 1px;
+      width: 1px;
+      height: 46px;
+      margin-top: 3px;
+      background: var(--line);
+    }
+    .lede p {
+      margin: 0;
+      max-width: 245px;
+      font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+      font-size: clamp(12px, 1.1vw, 14px);
+      line-height: 1.75;
+      letter-spacing: 0.05em;
+      color: rgba(23, 61, 54, 0.63);
+    }
+
+    .edition {
+      position: fixed;
+      top: clamp(26px, 4.6vh, 56px);
+      right: clamp(22px, 4.4vw, 72px);
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1.2s ease 0.4s;
+    }
+    body.ready .edition { opacity: 1; }
+    .edition .seal {
+      width: 54px;
+      height: 54px;
+      border: 1px solid rgba(23, 61, 54, 0.42);
+      border-radius: 50%;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      font-size: 7px;
+      letter-spacing: 0.16em;
+      line-height: 1.5;
+      text-transform: uppercase;
+      color: rgba(23, 61, 54, 0.72);
+      position: relative;
+    }
+    .edition .seal::before {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      border: 1px dashed rgba(23, 61, 54, 0.22);
+    }
+    .edition .meta {
+      text-align: right;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      color: var(--ink-soft);
+      text-transform: uppercase;
+      line-height: 1.8;
+    }
+
+    /* ---------- bottom control dock ---------- */
+
+    .bottom-left {
+      position: fixed;
+      left: clamp(22px, 4.4vw, 72px);
+      bottom: clamp(22px, 4.5vh, 48px);
+      z-index: 6;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 1.1s ease 0.75s, transform 1.1s cubic-bezier(.22, .8, .28, 1) 0.75s;
+    }
+    body.ready .bottom-left { opacity: 1; transform: translateY(0); }
+    .signature {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 9px;
+      letter-spacing: 0.22em;
+      font-weight: 650;
+      color: var(--ink-soft);
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+    .signature .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--coral);
+      box-shadow: 0 0 0 4px rgba(223, 98, 76, 0.13);
+    }
+
+    .dock {
+      position: fixed;
+      left: 50%;
+      bottom: clamp(20px, 4.2vh, 42px);
+      transform: translateX(-50%);
+      z-index: 7;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      border: 1px solid rgba(255, 250, 237, 0.7);
+      border-radius: 999px;
+      background: rgba(255, 247, 231, 0.62);
+      box-shadow: 0 14px 38px rgba(78, 57, 35, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(16px) saturate(115%);
+      -webkit-backdrop-filter: blur(16px) saturate(115%);
+      opacity: 0;
+      transition: opacity 1.1s ease 0.9s;
+    }
+    body.ready .dock { opacity: 1; }
+
+    .dock button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.25s ease, transform 0.25s ease;
+      white-space: nowrap;
+    }
+    .dock button:hover { background: rgba(255, 255, 255, 0.6); }
+    .dock button:active { transform: scale(0.96); }
+    .dock button:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
+    .dock .icon {
+      width: 17px;
+      height: 17px;
+      display: grid;
+      place-items: center;
+    }
+    .dock .icon svg { width: 17px; height: 17px; display: block; }
+    .dock .label {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+    }
+    .dock .key {
+      border-left: 1px solid var(--line);
+      margin-left: 1px;
+      padding-left: 9px;
+      font-family: "SFMono-Regular", Menlo, monospace;
+      font-size: 8.5px;
+      letter-spacing: 0.05em;
+      color: var(--ink-soft);
+    }
+    .dock .divider {
+      width: 1px;
+      height: 20px;
+      background: var(--line);
+      margin: 0 2px;
+    }
+    .dock button.ringing .icon { animation: bellShake 0.6s ease both; }
+    @keyframes bellShake {
+      0%, 100% { transform: rotate(0); }
+      18% { transform: rotate(-22deg); }
+      36% { transform: rotate(17deg); }
+      54% { transform: rotate(-11deg); }
+      72% { transform: rotate(7deg); }
+    }
+
+    .hint {
+      position: fixed;
+      right: clamp(22px, 4.4vw, 72px);
+      bottom: clamp(26px, 4.6vh, 50px);
+      z-index: 6;
+      text-align: right;
+      color: var(--ink-soft);
+      font-size: 8.5px;
+      font-weight: 600;
+      line-height: 1.8;
+      letter-spacing: 0.17em;
+      text-transform: uppercase;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1.1s ease 1.05s;
+    }
+    body.ready .hint { opacity: 1; }
+    .hint span { display: block; }
+    .hint .cn {
+      letter-spacing: 0.14em;
+      color: rgba(23, 61, 54, 0.46);
+      font-weight: 500;
+    }
+
+    /* ---------- loader ---------- */
+
+    .loader {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(ellipse at 50% 48%, #fff7e7 0%, #f7e4c7 48%, #efd2a8 100%);
+      transition: opacity 0.85s ease 0.15s, visibility 0.85s ease 0.15s;
+    }
+    body.ready .loader { opacity: 0; visibility: hidden; }
+    .loader-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+    }
+    .loader-wheel {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1.5px solid var(--ink);
+      position: relative;
+      animation: wheelSpin 2.8s linear infinite;
+    }
+    .loader-wheel::before,
+    .loader-wheel::after {
+      content: "";
+      position: absolute;
+      background: var(--ink);
+      opacity: 0.6;
+    }
+    .loader-wheel::before { width: 1px; height: 100%; left: 50%; top: 0; }
+    .loader-wheel::after { height: 1px; width: 100%; top: 50%; left: 0; }
+    .loader-wheel .hub {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--coral);
+      transform: translate(-50%, -50%);
+      z-index: 2;
+    }
+    .loader-wheel .spoke {
+      position: absolute;
+      left: 50%; top: 0;
+      width: 1px; height: 100%;
+      background: var(--ink);
+      opacity: 0.32;
+      transform-origin: 50% 50%;
+    }
+    .loader-wheel .spoke.s1 { transform: rotate(45deg); }
+    .loader-wheel .spoke.s2 { transform: rotate(90deg); }
+    .loader-wheel .spoke.s3 { transform: rotate(135deg); }
+    @keyframes wheelSpin { to { transform: rotate(360deg); } }
+    .loader-title {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      color: var(--ink);
+    }
+    .loader-sub {
+      margin-top: -14px;
+      font-family: "Songti SC", "STSong", Georgia, serif;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: var(--ink-soft);
+    }
+
+    @media (max-width: 900px) {
+      .masthead { max-width: 46vw; }
+      .lede { display: none; }
+      .hint { display: none; }
+    }
+
+    @media (max-width: 640px) {
+      .masthead { top: 24px; left: 20px; max-width: 74vw; }
+      .kicker { margin-bottom: 12px; font-size: 8px; letter-spacing: 0.2em; }
+      h1 { font-size: clamp(36px, 11.5vw, 52px); }
+      h1 .en { margin-top: 9px; font-size: 9px; letter-spacing: 0.22em; }
+      .edition { top: 25px; right: 20px; }
+      .edition .seal { width: 42px; height: 42px; font-size: 6px; }
+      .edition .meta { display: none; }
+      .dock { bottom: 18px; }
+      .dock .key { display: none; }
+      .dock button { padding: 10px 13px; }
+      .dock .label { font-size: 10px; }
+      .bottom-left { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="一只戴着护目镜的鹈鹕，骑着复古自行车行驶在海边小路上"></canvas>
+
+  <header class="masthead">
+    <div class="kicker">Seaside Cycling Society · No. 01</div>
+    <h1>鹈鹕的<br />午后骑行<span class="en">A pelican on a bicycle</span></h1>
+    <div class="lede">
+      <span class="rule"></span>
+      <p>海风把下午吹得很慢。车篮里装着一条鱼、半根法棍，和一点没来由的好心情。</p>
+    </div>
+  </header>
+
+  <aside class="edition" aria-hidden="true">
+    <div class="seal">PELICAN<br />RIDE<br />CLUB</div>
+    <div class="meta">16:42 · 海岸公路<br />SUNNY / 24°C</div>
+  </aside>
+
+  <div class="bottom-left">
+    <div class="signature"><span class="dot"></span>慢慢骑，风会跟上来</div>
+  </div>
+
+  <nav class="dock" aria-label="场景控制">
+    <button id="bell" type="button" aria-label="按响车铃">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+          <path d="M10 21h4" />
+        </svg>
+      </span>
+      <span class="label">按铃</span>
+      <span class="key">SPACE</span>
+    </button>
+    <span class="divider"></span>
+    <button id="reset" type="button" aria-label="重置视角">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 2.64-6.36" />
+          <polyline points="3 3 3 9 9 9" />
+        </svg>
+      </span>
+      <span class="label">复位视角</span>
+      <span class="key">R</span>
+    </button>
+  </nav>
+
+  <div class="hint" aria-hidden="true">
+    <span>拖动环视 · 滚轮缩放</span>
+    <span class="cn">Drag to look around</span>
+  </div>
+
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="loader" aria-hidden="true">
+    <div class="loader-inner">
+      <div class="loader-wheel">
+        <span class="hub"></span>
+        <span class="spoke s1"></span>
+        <span class="spoke s2"></span>
+        <span class="spoke s3"></span>
+      </div>
+      <div class="loader-title">Pelican Ride</div>
+      <div class="loader-sub">正在把鱼放进车篮…</div>
+    </div>
+  </div>
+
+  <script src="./bundle.js"></script>
+</body>
+</html>

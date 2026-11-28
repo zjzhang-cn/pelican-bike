@@ -1,0 +1,28 @@
+{
+  "name": "pelican-bike",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A little three.js daydream: a pelican riding a bicycle by the sea.",
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:js && npm run build:standalone",
+    "build:js": "esbuild src/main.js --bundle --format=iife --outfile=bundle.js --minify",
+    "build:standalone": "node scripts/build-standalone.mjs",
+    "dev": "esbuild src/main.js --bundle --format=iife --outfile=bundle.js --sourcemap --watch",
+    "serve": "python3 -m http.server 4173"
+  },
+  "keywords": [
+    "three.js",
+    "3d",
+    "pelican",
+    "bicycle",
+    "generative-art"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  }
+}
