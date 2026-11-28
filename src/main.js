@@ -289,7 +289,8 @@ const meadow = addMesh(
 );
 meadow.receiveShadow = true;
 
-// A few soft uneven fields in the distance.
+// A few soft uneven fields in the distance. The rider only ever travels
+// a short way, so these are made long enough to line the whole ride.
 const fieldMats = [material(0x87a964, { roughness: 1 }), material(0x9fba75, { roughness: 1 })];
 for (let i = 0; i < 6; i++) {
   const field = addMesh(
@@ -298,7 +299,7 @@ for (let i = 0; i < 6; i++) {
     fieldMats[i % 2],
     [-25 + i * 11, -0.08 + i * 0.003, 20 + (i % 2) * 7],
     [-Math.PI / 2, 0, 0],
-    [1, 0.36, 1],
+    [4.2, 0.36, 1],
   );
   field.castShadow = false;
 }
@@ -404,44 +405,131 @@ makeCloud(-34, 8.8, -31, 0.55);
  *  Path — individually placed stone slabs with a gentle curve
  * ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ *  The road loop
+ *
+ *  The pelican rides in place while the seaside scrolls underneath, so
+ *  the afternoon never runs out. Slabs, curbs, flowers, grass, stones
+ *  and trees live in "road space": `ax` is their absolute distance along
+ *  the path, `lateral` their offset to the side. Every frame each item is
+ *  placed at its absolute position minus the distance ridden, and loops
+ *  back to the far side once it slips behind the rider — seamless,
+ *  because the path itself repeats every ROAD_SPAN units.
+ * ------------------------------------------------------------------ */
+
+const ROAD_SPAN = 60;
+const RIDE_SPEED = 2.9; // world units ridden per second
+const WHEEL_RADIUS = 0.86;
+const GEAR_RATIO = 1.35; // wheel turns per crank turn
+const PATH_WAVE = (Math.PI * 2) / ROAD_SPAN;
+
+let rideDistance = 0;
+
 function pathZ(x) {
-  return Math.sin(x * 0.17) * 0.55 + Math.sin(x * 0.41) * 0.12;
+  return Math.sin(x * PATH_WAVE) * 0.85 + Math.sin(x * PATH_WAVE * 3) * 0.2;
 }
-function pathAngle(x) {
-  const d = (pathZ(x + 0.05) - pathZ(x - 0.05)) / 0.1;
-  return Math.atan(d);
+function pathSlope(x) {
+  return (
+    Math.cos(x * PATH_WAVE) * 0.85 * PATH_WAVE +
+    Math.cos(x * PATH_WAVE * 3) * 0.2 * PATH_WAVE * 3
+  );
+}
+// Yaw about +y that turns a slab — or the bike — along the path.
+function pathYaw(x) {
+  return -Math.atan(pathSlope(x));
+}
+
+const roadMeshes = [];
+const roadInstanced = [];
+
+function addRoadMesh(mesh, ax, lateral, { y = 0, facesPath = false } = {}) {
+  roadMeshes.push({ mesh, ax, lateral, y, facesPath });
+  return mesh;
+}
+
+function addRoadInstanced(mesh, items) {
+  // The instance matrices move every frame, so the bounding sphere
+  // computed at build time would cull things that are now off-screen —
+  // or, worse, hide the whole patch just as it slides into view.
+  mesh.frustumCulled = false;
+  roadInstanced.push({ mesh, items });
+  return mesh;
+}
+
+// Bring an item back round when it leaves the loop behind or ahead.
+function wrapRoadX(item) {
+  const half = ROAD_SPAN / 2;
+  if (item.ax - rideDistance < -half) item.ax += ROAD_SPAN;
+  else if (item.ax - rideDistance > half) item.ax -= ROAD_SPAN;
+  return item.ax - rideDistance;
+}
+
+const roadDummy = new THREE.Object3D();
+
+function updateRoad(dt) {
+  // The path repeats every ROAD_SPAN, so the odometer can roll over too
+  // and keep the arithmetic exact however long the page stays open.
+  rideDistance = (rideDistance + dt * RIDE_SPEED) % ROAD_SPAN;
+  const baseZ = pathZ(rideDistance);
+
+  for (const item of roadMeshes) {
+    const x = wrapRoadX(item);
+    item.mesh.position.set(x, item.y, pathZ(item.ax) - baseZ + item.lateral);
+    if (item.facesPath) item.mesh.rotation.y = pathYaw(item.ax);
+  }
+
+  for (const { mesh, items } of roadInstanced) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const x = wrapRoadX(item);
+      roadDummy.position.set(x, item.y, pathZ(item.ax) - baseZ + item.lateral);
+      roadDummy.quaternion.copy(item.quat);
+      roadDummy.scale.copy(item.scale);
+      roadDummy.updateMatrix();
+      mesh.setMatrixAt(i, roadDummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // The rider turns into the bends and leans a little as it goes.
+  const yaw = pathYaw(rideDistance);
+  bike.rotation.y = yaw;
+  bike.rotation.x = -yaw * 0.22;
 }
 
 const pathGroup = new THREE.Group();
 const slabGeo = new THREE.BoxGeometry(1.02, 0.055, 2.75);
-for (let i = -30; i <= 30; i++) {
-  const x = i * 1.06;
+const slabCount = Math.round(ROAD_SPAN / 1.06);
+for (let i = 0; i < slabCount; i++) {
+  const ax = -ROAD_SPAN / 2 + i * (ROAD_SPAN / slabCount);
   const shade = 0.92 + ((Math.sin(i * 12.3) + 1) / 2) * 0.1;
   const color = new THREE.Color(C.path).multiplyScalar(shade);
   const slab = addMesh(
     pathGroup,
     slabGeo,
     material(color, { roughness: 0.98 }),
-    [x, -0.005, pathZ(x)],
-    [0, pathAngle(x), 0],
+    [ax, -0.005, pathZ(ax)],
+    [0, pathYaw(ax), 0],
   );
   slab.castShadow = false;
+  addRoadMesh(slab, ax, 0, { y: -0.005, facesPath: true });
 }
 scene.add(pathGroup);
 
 // Path curbs: tiny pale stones.
-for (let i = -24; i <= 24; i++) {
-  if (i % 2 !== 0) continue;
-  const x = i * 1.06;
+for (let i = 0; i < slabCount; i += 2) {
+  const ax = -ROAD_SPAN / 2 + i * (ROAD_SPAN / slabCount);
   [-1.56, 1.56].forEach((side, index) => {
-    addMesh(
+    const stone = addMesh(
       scene,
       new THREE.DodecahedronGeometry(0.12 + (index ? 0.01 : 0), 0),
       material(0xd8b985, { roughness: 1, flatShading: true }),
-      [x + (Math.random() - 0.5) * 0.3, 0.08, pathZ(x) + side],
+      [ax, 0.08, pathZ(ax) + side],
       [Math.random(), Math.random(), Math.random()],
       [1.1, 0.6, 0.8],
-    ).castShadow = false;
+    );
+    stone.castShadow = false;
+    addRoadMesh(stone, ax, side, { y: 0.08 });
   });
 }
 
@@ -458,11 +546,10 @@ function rand() {
 const flowerColors = [0xf2a35c, 0xf5d16d, 0xf4e3c1, 0xd47b74, 0xbba5cc];
 const flowerSpots = [];
 for (let i = 0; i < 90; i++) {
-  const x = -18 + rand() * 36;
-  const z = -6.5 + rand() * 18;
-  const d = Math.abs(z - pathZ(x));
-  if (d < 1.8) continue;
-  flowerSpots.push({ x, z, s: 0.7 + rand() * 0.9, color: flowerColors[Math.floor(rand() * flowerColors.length)] });
+  const ax = -18 + rand() * 36;
+  const lateral = -6.5 + rand() * 18;
+  if (Math.abs(lateral) < 1.8) continue;
+  flowerSpots.push({ ax, lateral, s: 0.7 + rand() * 0.9, color: flowerColors[Math.floor(rand() * flowerColors.length)] });
 }
 
 const stemGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.26, 4);
@@ -471,60 +558,68 @@ const flowerHeadGeo = new THREE.DodecahedronGeometry(0.075, 0);
 const stems = new THREE.InstancedMesh(stemGeo, stemMat, flowerSpots.length);
 const heads = new THREE.InstancedMesh(flowerHeadGeo, material(0xffffff, { roughness: 0.9, flatShading: true }), flowerSpots.length);
 const dummy = new THREE.Object3D();
+const stemRoad = [];
+const headRoad = [];
 flowerSpots.forEach((p, i) => {
   const y = 0.02;
-  dummy.position.set(p.x, y + 0.13 * p.s, p.z);
+  stemRoad.push({ ax: p.ax, lateral: p.lateral, y: y + 0.13 * p.s, quat: new THREE.Quaternion(), scale: new THREE.Vector3(p.s, p.s, p.s) });
   dummy.rotation.set(0, rand() * Math.PI, (rand() - 0.5) * 0.2);
-  dummy.scale.set(p.s, p.s, p.s);
-  dummy.updateMatrix();
-  stems.setMatrixAt(i, dummy.matrix);
-  dummy.position.set(p.x, y + 0.27 * p.s, p.z);
+  stemRoad[i].quat.setFromEuler(dummy.rotation);
+
+  headRoad.push({ ax: p.ax, lateral: p.lateral, y: y + 0.27 * p.s, quat: new THREE.Quaternion(), scale: new THREE.Vector3(p.s, p.s, p.s) });
   dummy.rotation.set(rand() * 2, rand() * 2, rand() * 2);
-  dummy.scale.setScalar(p.s);
-  dummy.updateMatrix();
-  heads.setMatrixAt(i, dummy.matrix);
+  headRoad[i].quat.setFromEuler(dummy.rotation);
+
   heads.setColorAt(i, new THREE.Color(p.color));
 });
 stems.castShadow = false;
 heads.castShadow = false;
 heads.receiveShadow = true;
 scene.add(stems, heads);
+addRoadInstanced(stems, stemRoad);
+addRoadInstanced(heads, headRoad);
 
 const grassGeo = new THREE.ConeGeometry(0.045, 0.42, 3);
-const grass = new THREE.InstancedMesh(grassGeo, material(0x6f9254, { roughness: 1, flatShading: true }), 360);
-for (let i = 0; i < 360; i++) {
-  const x = -26 + rand() * 52;
-  const z = -7 + rand() * 25;
-  if (Math.abs(z - pathZ(x)) < 1.7) {
-    dummy.position.set(x, -1, z);
-    dummy.scale.setScalar(0.001);
+const grassRoad = [];
+const grassCount = 360;
+for (let i = 0; i < grassCount; i++) {
+  const ax = -26 + rand() * 52;
+  const lateral = -7 + rand() * 25;
+  const quat = new THREE.Quaternion();
+  let scale;
+  let y;
+  if (Math.abs(lateral) < 1.7) {
+    scale = new THREE.Vector3(0.001, 0.001, 0.001);
+    y = 0;
   } else {
     const s = 0.55 + rand() * 1.1;
-    dummy.position.set(x, 0.18 * s, z);
-    dummy.rotation.set((rand() - 0.5) * 0.35, rand() * Math.PI, (rand() - 0.5) * 0.4);
-    dummy.scale.set(0.65 + rand() * 0.7, s, 0.65 + rand() * 0.7);
+    quat.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.35, rand() * Math.PI, (rand() - 0.5) * 0.4));
+    scale = new THREE.Vector3(0.65 + rand() * 0.7, s, 0.65 + rand() * 0.7);
+    y = 0.18 * s;
   }
-  dummy.updateMatrix();
-  grass.setMatrixAt(i, dummy.matrix);
+  grassRoad.push({ ax, lateral, y, quat, scale });
 }
+const grass = new THREE.InstancedMesh(grassGeo, material(0x6f9254, { roughness: 1, flatShading: true }), grassCount);
 grass.castShadow = false;
 grass.receiveShadow = true;
 scene.add(grass);
+addRoadInstanced(grass, grassRoad);
 
 // A handful of bigger stones near the path.
 for (let i = 0; i < 22; i++) {
   const side = i % 2 ? 1 : -1;
-  const x = -15 + rand() * 30;
-  const z = pathZ(x) + side * (2 + rand() * 3.5);
+  const ax = -15 + rand() * 30;
+  const lateral = side * (2 + rand() * 3.5);
   const stone = addMesh(
     scene,
     new THREE.DodecahedronGeometry(0.12 + rand() * 0.2, 0),
     material(rand() > 0.5 ? 0xb7ac92 : 0x9d9b82, { roughness: 1, flatShading: true }),
-    [x, 0.03, z],
+    [ax, 0.03, pathZ(ax) + lateral],
     [rand() * 2, rand() * 2, rand() * 2],
     [1, 0.45, 0.8],
   );
   stone.castShadow = false;
+  addRoadMesh(stone, ax, lateral, { y: 0.03 });
 }
 
 /* ------------------------------------------------------------------ *
@@ -539,7 +634,7 @@ const leafMats = [
 ];
 
 const windTrees = [];
-function makeTree(x, z, height, spread, tint = 0) {
+function makeTree(ax, lateral, height, spread, tint = 0) {
   const tree = new THREE.Group();
   const trunkH = height * 0.56;
   addMesh(tree, new THREE.CylinderGeometry(0.09, 0.16, trunkH, 7), trunkMat, [0, trunkH / 2, 0]);
@@ -562,15 +657,19 @@ function makeTree(x, z, height, spread, tint = 0) {
     blob.receiveShadow = true;
   });
   tree.add(crown);
-  tree.position.set(x, -0.1, z);
   tree.userData.phase = rand() * Math.PI * 2;
   scene.add(tree);
   windTrees.push(tree);
+  addRoadMesh(tree, ax, lateral, { y: -0.1 });
   return tree;
 }
 makeTree(7.6, -11.2, 4.0, 1.25, 1);
 makeTree(11.6, -13.6, 2.8, 0.9, 0);
 makeTree(-18.2, -12.5, 2.6, 0.8, 2);
+makeTree(-26.4, -14.8, 3.4, 1.05, 1);
+makeTree(20.8, -10.4, 3.1, 1.0, 2);
+makeTree(-6.5, -16.9, 3.7, 1.1, 0);
+makeTree(26.2, -15.6, 2.7, 0.85, 1);
 
 // Seagulls.
 const gulls = [];
@@ -1344,6 +1443,17 @@ document.querySelector('#reset').addEventListener('click', () => {
   resetTween = 1;
 });
 let resetTween = 0;
+
+// Rest the pelican for a moment without leaving the scene.
+let paused = false;
+function setPaused(next) {
+  paused = next;
+  document.body.classList.toggle('paused', paused);
+  document.querySelector('#pause').setAttribute('aria-pressed', String(paused));
+  document.querySelector('#pause .label').textContent = paused ? '继续骑行' : '停下来';
+}
+document.querySelector('#pause').addEventListener('click', () => setPaused(!paused));
+
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
@@ -1353,6 +1463,7 @@ window.addEventListener('keydown', (e) => {
     frameCamera();
     resetTween = 1;
   }
+  if (e.code === 'KeyP') setPaused(!paused);
 });
 
 /* ------------------------------------------------------------------ *
@@ -1405,12 +1516,20 @@ function updateScarf(time) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+  // When paused the pelican freezes mid-pedal; the camera can still be
+  // nudged around, so the view keeps responding.
+  const dt = paused ? 0 : rawDt;
   elapsed += dt;
 
-  const rideSpeed = 1;
-  crankAngle += dt * 2.6 * rideSpeed;
-  wheelAngle += dt * 4.1 * rideSpeed;
+  // Rolling resistance keeps the wheels honest: one turn of the wheel
+  // covers exactly one circumference of road, and one crank turn is
+  // GEAR_RATIO turns of the wheel.
+  const distance = dt * RIDE_SPEED;
+  wheelAngle += distance / WHEEL_RADIUS;
+  crankAngle += distance / WHEEL_RADIUS / GEAR_RATIO;
+
+  updateRoad(dt);
 
   rearWheel.rotation.z = -wheelAngle;
   frontWheel.rotation.z = -wheelAngle;
@@ -1532,7 +1651,14 @@ function animate() {
 animate();
 
 // Exposed only for gentle debugging / playful tinkering.
-window.__pelican = { scene, camera, controls, renderer, rider, legs, wingRoots, crankRight, crankLeft, pedalRight, pedalLeft };
+window.__pelican = {
+  scene, camera, controls, renderer, rider, legs, wingRoots,
+  crankRight, crankLeft, pedalRight, pedalLeft,
+  bike, rearWheel, frontWheel, roadMeshes, roadInstanced,
+  get rideDistance() { return rideDistance; },
+  set rideDistance(v) { rideDistance = v; },
+  RIDE_SPEED, ROAD_SPAN,
+};
 
 // Pause raf cost when tab is hidden, but keep the scene feeling continuous.
 document.addEventListener('visibilitychange', () => {

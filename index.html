@@ -308,6 +308,10 @@
       72% { transform: rotate(7deg); }
     }
 
+    /* Paused: the button reads as latched. */
+    #pause[aria-pressed="true"] { background: rgba(255, 255, 255, 0.72); }
+    #pause[aria-pressed="true"] .icon { color: var(--coral); }
+
     .hint {
       position: fixed;
       right: clamp(22px, 4.4vw, 72px);
@@ -459,6 +463,16 @@
       <span class="key">SPACE</span>
     </button>
     <span class="divider"></span>
+    <button id="pause" type="button" aria-label="暂停或继续骑行" aria-pressed="false">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 5v14M15 5v14" />
+        </svg>
+      </span>
+      <span class="label">停下来</span>
+      <span class="key">P</span>
+    </button>
+    <span class="divider"></span>
     <button id="reset" type="button" aria-label="重置视角">
       <span class="icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -472,7 +486,7 @@
   </nav>
 
   <div class="hint" aria-hidden="true">
-    <span>拖动环视 · 滚轮缩放</span>
+    <span>拖动环视 · 滚轮缩放 · P 停下来</span>
     <span class="cn">Drag to look around</span>
   </div>
 
