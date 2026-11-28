@@ -1516,10 +1516,13 @@ function updateScarf(time) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const rawDt = Math.min(clock.getDelta(), 0.05);
-  // When paused the pelican freezes mid-pedal; the camera can still be
-  // nudged around, so the view keeps responding.
-  const dt = paused ? 0 : rawDt;
+  // The generous cap only exists to stop a hidden tab from lurching when
+  // it comes back. A tight cap would quietly make the ride go slower on
+  // a slow machine, since the step is what drives the distance travelled.
+  const realDt = Math.min(clock.getDelta(), 0.25);
+  // Pausing freezes the pelican mid-pedal. The camera, the bell and the
+  // reset tween keep working, so you can still look around while it rests.
+  const dt = paused ? 0 : realDt;
   elapsed += dt;
 
   // Rolling resistance keeps the wheels honest: one turn of the wheel
@@ -1614,14 +1617,15 @@ function animate() {
   });
   motes.geometry.attributes.position.needsUpdate = true;
 
-  // Bell pulse.
-  bellPulse *= 1 - dt * 2.2;
+  // Bell pulse. These run on the real step so a bell rung while paused
+  // still blooms and fades instead of hanging in the air forever.
+  bellPulse *= 1 - realDt * 2.2;
   bell.scale.setScalar(1 + bellPulse * 0.14);
   rings.forEach((r) => {
-    r.age += dt;
+    r.age += realDt;
     r.mesh.scale.setScalar(1 + r.age * 8);
     r.mesh.material.opacity = Math.max(0, 0.8 - r.age * 1.3);
-    r.mesh.position.y += dt * 0.08;
+    r.mesh.position.y += realDt * 0.08;
   });
   for (let i = rings.length - 1; i >= 0; i--) {
     if (rings[i].age > 0.7) {
